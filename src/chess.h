@@ -1,8 +1,7 @@
-#ifndef CHESS_H
-#define CHESS_H
-
+#pragma once
 #include "board.h"
 #include <vector>
+#include <string>
 
 enum Piece {
     PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING
@@ -68,7 +67,7 @@ struct Board {
     int side;           // Side to move
     int enpassant;      // En passant square (-1 if none)
     int castle;         // Castling rights (4 bits: KQkq)
-    
+    U64 hash;           // Zobrist hash of the position
     void init_start_position();
     void print_board();
     
@@ -79,6 +78,7 @@ struct Board {
     // Attack detection
     bool is_square_attacked(int square, int by_side);
     bool in_check();
+    void update_hash();
 };
 
 // Move list
@@ -99,16 +99,20 @@ enum GameState {
     PLAYING,
     CHECKMATE_WHITE,
     CHECKMATE_BLACK,
-    STALEMATE
+    STALEMATE,
+    DRAW_REPETITION
 };
 
-GameState get_game_state(Board& board);
+bool is_repetition(const std::vector<U64>& history, U64 current_hash);
+const char* square_to_string(int square);
+std::string move_to_string(Move move);
+
+GameState get_game_state(Board& board, const std::vector<U64>& history);
 
 U64 perft(Board& board, int depth);
 void run_perft_test();
 
+
 // Move generation
 void generate_moves(Board& board, MoveList& list);
 void generate_legal_moves(Board& board, MoveList& list);
-
-#endif

@@ -123,9 +123,70 @@ int evaluate_position(Board& board) {
     // Return from current side's perspective
     return board.side == P_WHITE ? score : -score;
 }
+// Move scoring for ordering
+int score_move(Board& board, Move move) {
+    int score = 0;
+    int from = get_move_from(move);
+    int to = get_move_to(move);
+    
+    // MVV-LVA (Most Valuable Victim - Least Valuable Attacker)
+    if (is_capture(move)) {
+        int attacker_value = 0;
+        int victim_value = 0;
+        
+        // Find attacker
+        for (int p = 0; p < 6; p++) {
+            if (get_bit(board.pieces[p][board.side], from)) {
+                attacker_value = PIECE_VALUES[p];
+                break;
+            }
+        }
+        
+        // Find victim
+        for (int p = 0; p < 6; p++) {
+            if (get_bit(board.pieces[p][!board.side], to)) {
+                victim_value = PIECE_VALUES[p];
+                break;
+            }
+        }
+        
+        score = 10 * victim_value - attacker_value;
+    }
+    
+    // Bonus for promotions
+    if (is_promotion(move)) {
+        score += 800;
+    }
+    
+    // Penalty for moving into attacked squares
+    if (board.is_square_attacked(to, !board.side)) {
+        score -= 50;
+    }
+    
+    return score;
+}
+
+// Sort moves by score (best first)
+void order_moves(Board& board, MoveList& moves) {
+    std::pair<int, Move> scored_moves[256];
+    
+    for (int i = 0; i < moves.count; i++) {
+        scored_moves[i] = {score_move(board, moves.moves[i]), moves.moves[i]};
+    }
+    
+    // Simple bubble sort (good enough for small move lists)
+    std::sort(scored_moves, scored_moves + moves.count, 
+        [](const std::pair<int, Move>& a, const std::pair<int, Move>& b) {
+            return a.first > b.first;  // Descending order
+        });
+    
+    // Copy sorted moves back to the list
+    for (int i = 0; i < moves.count; i++) {
+        moves.moves[i] = scored_moves[i].second;
+    }
+}
 
 int negamax(Board& board, int depth, int alpha, int beta) {
-    // Terminal conditions
     if (depth == 0) {
         return evaluate_position(board);
     }
@@ -133,30 +194,29 @@ int negamax(Board& board, int depth, int alpha, int beta) {
     MoveList moves;
     generate_legal_moves(board, moves);
     
-    // Checkmate or stalemate
     if (moves.count == 0) {
         if (board.in_check()) {
-            return -CHECKMATE_SCORE - depth; // Prefer faster checkmates
+            return -CHECKMATE_SCORE - depth;
         }
-        return 0; // Stalemate
+        return 0;
     }
+    
+    // Move ordering for better pruning
+    order_moves(board, moves);
     
     int max_score = -INFINITY_SCORE;
     
-    // Try all moves
     for (int i = 0; i < moves.count; i++) {
         Board temp = board;
         temp.make_move(moves.moves[i]);
         
-        // Recursive negamax call with negated alpha-beta window
         int score = -negamax(temp, depth - 1, -beta, -alpha);
         
         max_score = std::max(max_score, score);
         alpha = std::max(alpha, score);
         
-        // Alpha-beta pruning
         if (alpha >= beta) {
-            break; // Beta cutoff
+            break;
         }
     }
     
@@ -167,9 +227,10 @@ Move get_best_move(Board& board, int depth) {
     MoveList moves;
     generate_legal_moves(board, moves);
     
-    if (moves.count == 0) {
-        return 0; // No legal moves
-    }
+    if (moves.count == 0) return 0;
+    
+    // Order moves before searching
+    order_moves(board, moves);
     
     Move best_move = moves.moves[0];
     int best_score = -INFINITY_SCORE;
@@ -184,10 +245,6 @@ Move get_best_move(Board& board, int depth) {
         
         int score = -negamax(temp, depth - 1, -beta, -alpha);
         
-        std::cout << "Move " << get_move_from(moves.moves[i]) 
-                  << "->" << get_move_to(moves.moves[i])
-                  << ": " << score << std::endl;
-        
         if (score > best_score) {
             best_score = score;
             best_move = moves.moves[i];
@@ -196,10 +253,12 @@ Move get_best_move(Board& board, int depth) {
         alpha = std::max(alpha, score);
     }
     
-    std::cout << "Best move: " << get_move_from(best_move) 
-              << "->" << get_move_to(best_move) 
-              << " (score: " << best_score << ")" << std::endl;
+    std::cout << "Best move: " << move_to_string(best_move) << std::endl;
     
     return best_move;
 }
 
+// Function to get current evaluation for display
+int get_current_evaluation(Board& board) {
+    return evaluate_position(board);
+}

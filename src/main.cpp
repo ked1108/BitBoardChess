@@ -2,6 +2,7 @@
 #include "chess.h"
 #include "movegen.h"
 #include "ai.h"
+#include "zobrist.h"
 #include <iostream>
 
 const int SCREEN_WIDTH = 1000;
@@ -180,11 +181,52 @@ int draw_promotion_dialog(Vector2 mouse_pos, int color, Texture2D& pieces_textur
     return selected_piece;
 }
 
+void draw_evaluation_bar(int evaluation) {
+    const int BAR_WIDTH = 40;
+    const int BAR_HEIGHT = SCREEN_HEIGHT - 200;
+    const int BAR_X = SCREEN_WIDTH - 100;
+    const int BAR_Y = 100;
+    
+    // Clamp evaluation to reasonable range
+    int clamped_eval = std::max(-2000, std::min(2000, evaluation));
+    
+    // Calculate bar position (0 = even, positive = white advantage)
+    float ratio = (float)clamped_eval / 2000.0f;
+    int white_height = (int)(BAR_HEIGHT * (0.5f + ratio * 0.5f));
+    int black_height = BAR_HEIGHT - white_height;
+    
+    // Draw background
+    DrawRectangle(BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT, DARKGRAY);
+    
+    // Draw black advantage (top)
+    DrawRectangle(BAR_X, BAR_Y, BAR_WIDTH, black_height, (Color){50, 50, 50, 255});
+    
+    // Draw white advantage (bottom)
+    DrawRectangle(BAR_X, BAR_Y + black_height, BAR_WIDTH, white_height, (Color){240, 240, 240, 255});
+    
+    // Draw border
+    DrawRectangleLines(BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT, BLACK);
+    
+    // Draw evaluation number
+    char eval_text[32];
+    if (evaluation > 0) {
+        sprintf(eval_text, "+%.1f", evaluation / 100.0f);
+    } else {
+        sprintf(eval_text, "%.1f", evaluation / 100.0f);
+    }
+    
+    DrawText(eval_text, BAR_X - 10, BAR_Y + BAR_HEIGHT + 10, 20, BLACK);
+    DrawText("White", BAR_X - 10, BAR_Y + BAR_HEIGHT + 35, 16, DARKGRAY);
+    DrawText("Black", BAR_X - 10, BAR_Y - 30, 16, DARKGRAY);
+}
+
+
 int main() {
     std::cout << "Initializing chess engine...\n";
     
     init_leaper_attacks();
     init_sliders_attacks();
+    init_zobrist();
     
     Board board;
     board.init_start_position();
@@ -196,6 +238,9 @@ int main() {
     bool showing_promotion = false;
     int promotion_to_square = -1;
     Move pending_promotion_move = 0;
+
+    std::vector<U64> game_position_history;
+    game_position_history.push_back(board.hash);
 
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bitboard Chess Engine");
     SetTargetFPS(60);
@@ -228,9 +273,10 @@ int main() {
                         if (promo_piece == selected_piece) {
                             // Make the move
                             board.make_move(m);
+                            game_position_history.push_back(board.hash);
                             
                             // Check game state
-                            game_state = get_game_state(board);                            
+                            game_state = get_game_state(board, game_position_history);                            
                             break;
                         }
                     }
@@ -309,12 +355,13 @@ int main() {
                         } else {
                             // Non-promotion move - execute immediately
                             board.make_move(selected_move);
+                            game_position_history.push_back(board.hash);
                             
                             std::cout << "\nMove made: " << drag_from_square 
                                     << " -> " << to_square << "\n";
                             board.print_board();
                             
-                            game_state = get_game_state(board);
+                            game_state = get_game_state(board, game_position_history);
                             if (game_state != PLAYING) {
                                 if (game_state == CHECKMATE_WHITE)
                                     std::cout << "Checkmate! White wins!\n";
@@ -345,7 +392,8 @@ int main() {
             
             if (ai_move != 0) {
                 board.make_move(ai_move);
-                game_state = get_game_state(board);
+                game_position_history.push_back(board.hash);
+                game_state = get_game_state(board, game_position_history);
             }
         }
         
@@ -355,6 +403,8 @@ int main() {
             game_state = PLAYING;
             showing_promotion = false;
             dragging = false;
+            game_position_history.clear();
+            game_position_history.push_back(board.hash);
             std::cout << "\nGame reset!\n";
         }
         
@@ -363,7 +413,7 @@ int main() {
         ClearBackground(BLACK);
         
         draw_board(board);
-        
+
         // Draw dragged piece
         if (dragging && IsMouseButtonDown(MOUSE_LEFT_BUTTON) && !showing_promotion) {
             int piece_type = -1;
@@ -389,6 +439,9 @@ int main() {
                             (Vector2){0, 0}, 0.0f, WHITE);
             }
         }
+
+        int current_eval = get_current_evaluation(board);
+        draw_evaluation_bar(current_eval);
         
         // Draw game over overlay
         if (game_state != PLAYING) {
@@ -397,8 +450,9 @@ int main() {
             const char* message = "";
             if (game_state == CHECKMATE_WHITE) message = "CHECKMATE - WHITE WINS!";
             else if (game_state == CHECKMATE_BLACK) message = "CHECKMATE - BLACK WINS!";
-            else message = "STALEMATE - DRAW!";
-            
+            else if (game_state == STALEMATE) message = "STALEMATE - DRAW!";
+            else message = "DRAW BY REPETITION!";
+
             int text_width = MeasureText(message, 40);
             DrawText(message, SCREEN_WIDTH/2 - text_width/2, SCREEN_HEIGHT/2 - 40, 40, WHITE);
             DrawText("Press R to restart", SCREEN_WIDTH/2 - 90, SCREEN_HEIGHT/2 + 10, 20, LIGHTGRAY);

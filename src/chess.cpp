@@ -3,6 +3,7 @@
 
 #include "chess.h"
 #include "movegen.h"
+#include "zobrist.h"
 
 void Board::init_start_position() {
     for (int i = 0; i < 6; i++) {
@@ -39,7 +40,14 @@ void Board::init_start_position() {
     side = P_WHITE;
     enpassant = -1;
     castle = WK | WQ | BK | BQ;
+
+    hash = compute_hash(*this);
 }
+
+void Board::update_hash() {
+    hash = compute_hash(*this);
+}
+
 
 void Board::print_board() {
     const char piece_chars[6] = {'P', 'N', 'B', 'R', 'Q', 'K'};
@@ -189,9 +197,70 @@ void Board::make_move(Move move) {
     
     // Switch sides
     side = !side;
+
+    update_hash();
+
 }
 
-GameState get_game_state(Board& board) {
+// Square to algebraic notation converter
+const char* square_to_string(int square) {
+    static const char* square_names[64] = {
+        "a1", "b1", "c1", "d1", "e1", "f1", "g1", "h1",
+        "a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2",
+        "a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3",
+        "a4", "b4", "c4", "d4", "e4", "f4", "g4", "h4",
+        "a5", "b5", "c5", "d5", "e5", "f5", "g5", "h5",
+        "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6",
+        "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7",
+        "a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8"
+    };
+    
+    if (square >= 0 && square < 64) {
+        return square_names[square];
+    }
+    return "??";
+}
+
+std::string move_to_string(Move move) {
+    int from = get_move_from(move);
+    int to = get_move_to(move);
+    int flags = get_move_flags(move);
+    
+    std::string result = std::string(square_to_string(from)) + "-" + 
+                         std::string(square_to_string(to));
+    
+    // Add promotion suffix
+    if (is_promotion(move)) {
+        int promo_piece = ((flags & 3) == 3) ? QUEEN :
+                         ((flags & 3) == 2) ? ROOK :
+                         ((flags & 3) == 1) ? BISHOP : KNIGHT;
+        const char* promo_chars[] = {"N", "B", "R", "Q"};
+        result += "=";
+        result += promo_chars[promo_piece];
+    }
+    
+    return result;
+}
+
+bool is_repetition(const std::vector<U64>& history, U64 current_hash) {
+    int count = 0;
+    for (U64 h : history) {
+        if (h == current_hash) {
+            count++;
+            if (count >= 3) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+
+GameState get_game_state(Board& board, const std::vector<U64>& history) {
+    if (is_repetition(history, board.hash)) {
+        return DRAW_REPETITION;
+    }
+
     MoveList moves;
     generate_legal_moves(board, moves);
     
