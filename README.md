@@ -3,7 +3,6 @@
 A fully functional chess engine built from scratch in C++ using bitboard representation, featuring legal move generation, AI opponent with Negamax algorithm, and a graphical interface powered by Raylib.
 
 ![Chess Engine Demo](demo.gif)
-*Interactive chess with real-time evaluation*
 
 ## Features
 
